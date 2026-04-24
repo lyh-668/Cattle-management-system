@@ -1,3 +1,5 @@
+let currentUser = null;
+
 async function request(url, options = {}) {
   const res = await fetch(url, options);
   if (!res.ok) {
@@ -11,6 +13,73 @@ async function request(url, options = {}) {
 
 function toFormBody(formData) {
   return new URLSearchParams(formData).toString();
+}
+
+function isAdmin() {
+  return currentUser && currentUser.role === "ADMIN";
+}
+
+function showLoginSection() {
+  document.getElementById("loginSection").style.display = "block";
+  document.getElementById("mainSection").style.display = "none";
+}
+
+function showMainSection() {
+  document.getElementById("loginSection").style.display = "none";
+  document.getElementById("mainSection").style.display = "block";
+
+  if (currentUser) {
+    document.getElementById("currentUser").textContent = "用户：" + currentUser.username;
+    document.getElementById("userRole").textContent =
+      "角色：" + (currentUser.role === "ADMIN" ? "管理员" : "操作员");
+  }
+}
+
+async function checkLoginStatus() {
+  try {
+    const data = await request("/api/user");
+    if (data.loggedIn) {
+      currentUser = {
+        username: data.username,
+        role: data.role
+      };
+      showMainSection();
+      await refreshAll();
+    } else {
+      currentUser = null;
+      showLoginSection();
+    }
+  } catch (err) {
+    currentUser = null;
+    showLoginSection();
+  }
+}
+
+async function login(username, password) {
+  const formData = new FormData();
+  formData.append("username", username);
+  formData.append("password", password);
+
+  const data = await request("/api/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: toFormBody(formData)
+  });
+
+  if (data.success) {
+    currentUser = {
+      username: data.username,
+      role: data.role
+    };
+    return true;
+  }
+  return false;
+}
+
+async function logout() {
+  await request("/api/logout", { method: "POST" });
+  currentUser = null;
+  showLoginSection();
 }
 
 async function loadDashboard() {
@@ -30,13 +99,19 @@ async function loadTickets() {
 
   list.forEach((item) => {
     const tr = document.createElement("tr");
+    let deleteButton = "";
+    if (isAdmin()) {
+      deleteButton = `<button data-id="${item.id}" class="delete-btn">删除</button>`;
+    } else {
+      deleteButton = '<span class="no-permission">无权限</span>';
+    }
     tr.innerHTML = `
       <td>${item.id}</td>
       <td>${item.name}</td>
       <td>${item.scalper}</td>
       <td>${item.price}</td>
       <td>${item.stock}</td>
-      <td><button data-id="${item.id}" class="delete-btn">删除</button></td>
+      <td>${deleteButton}</td>
     `;
     tbody.appendChild(tr);
 
@@ -69,6 +144,30 @@ async function refreshAll() {
   await loadTickets();
   await loadOrders();
 }
+
+document.getElementById("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const formData = new FormData(e.target);
+  const username = formData.get("username");
+  const password = formData.get("password");
+
+  try {
+    await login(username, password);
+    e.target.reset();
+    showMainSection();
+    await refreshAll();
+  } catch (err) {
+    alert("登录失败：" + err.message);
+  }
+});
+
+document.getElementById("logoutBtn").addEventListener("click", async () => {
+  try {
+    await logout();
+  } catch (err) {
+    alert("退出失败：" + err.message);
+  }
+});
 
 document.getElementById("ticketForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -114,4 +213,7 @@ document.getElementById("ticketTable").addEventListener("click", async (e) => {
   }
 });
 
-refreshAll().catch((err) => alert("初始化失败：" + err.message));
+checkLoginStatus().catch((err) => {
+  console.error("检查登录状态失败:", err);
+  showLoginSection();
+});
