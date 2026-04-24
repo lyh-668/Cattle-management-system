@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>黄牛管理系统</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="container">
+    <h1>黄牛管理系统（无数据库版）</h1>
+
+    <section class="card stats">
+      <h2>统计看板</h2>
+      <div class="stats-grid">
+        <div><span>票种数量</span><strong id="ticketCount">0</strong></div>
+        <div><span>订单数量</span><strong id="orderCount">0</strong></div>
+        <div><span>剩余库存</span><strong id="totalStock">0</strong></div>
+        <div><span>销售总额</span><strong id="salesAmount">0</strong></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>新增票务</h2>
+      <form id="ticketForm">
+        <input name="name" placeholder="票名（如：演唱会C）" required>
+        <input name="scalper" placeholder="黄牛姓名" required>
+        <input name="price" type="number" min="1" placeholder="单价" required>
+        <input name="stock" type="number" min="0" placeholder="库存" required>
+        <button type="submit">添加</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>票务列表</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th><th>票名</th><th>黄牛</th><th>单价</th><th>库存</th><th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="ticketTable"></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>创建订单</h2>
+      <form id="orderForm">
+        <input name="customer" placeholder="顾客姓名" required>
+        <select name="ticketId" id="ticketSelect" title="选择票务" required></select>
+        <input name="amount" type="number" min="1" placeholder="购买数量" required>
+        <button type="submit">下单</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>订单列表</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th><th>顾客</th><th>票ID</th><th>数量</th><th>时间</th>
+          </tr>
+        </thead>
+        <tbody id="orderTable"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
