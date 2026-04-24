@@ -11,10 +11,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -24,6 +27,7 @@ import java.io.ByteArrayOutputStream;
 
 public class Main {
     private static final int PORT = 9090;
+    private static final int SESSION_EXPIRE_MINUTES = 30;
 
     private static final List<Ticket> tickets = Collections.synchronizedList(new ArrayList<>());
     private static final List<Order> orders = Collections.synchronizedList(new ArrayList<>());
@@ -31,7 +35,7 @@ public class Main {
     private static final AtomicInteger orderId = new AtomicInteger(1);
 
     private static final Map<String, User> users = new HashMap<>();
-    private static final Map<String, User> sessions = Collections.synchronizedMap(new HashMap<>());
+    private static final Map<String, Session> sessions = Collections.synchronizedMap(new HashMap<>());
 
     enum Role {
         ADMIN, OPERATOR
@@ -39,13 +43,27 @@ public class Main {
 
     static class User {
         String username;
-        String password;
+        String passwordHash;
         Role role;
 
-        User(String username, String password, Role role) {
+        User(String username, String passwordHash, Role role) {
             this.username = username;
-            this.password = password;
+            this.passwordHash = passwordHash;
             this.role = role;
+        }
+    }
+
+    static class Session {
+        User user;
+        long expireTime;
+
+        Session(User user, long expireTime) {
+            this.user = user;
+            this.expireTime = expireTime;
+        }
+
+        boolean isExpired() {
+            return System.currentTimeMillis() > expireTime;
         }
     }
 
@@ -69,12 +87,30 @@ public class Main {
     }
 
     private static void seedData() {
-        users.put("admin", new User("admin", "123456", Role.ADMIN));
-        users.put("operator", new User("operator", "123456", Role.OPERATOR));
+        users.put("admin", new User("admin", hashPassword("123456"), Role.ADMIN));
+        users.put("operator", new User("operator", hashPassword("123456"), Role.OPERATOR));
 
         tickets.add(new Ticket(ticketId.getAndIncrement(), "演唱会A", "黄牛张三", 300, 3));
         tickets.add(new Ticket(ticketId.getAndIncrement(), "演唱会B", "黄牛李四", 500, 2));
         orders.add(new Order(orderId.getAndIncrement(), "顾客王五", 1, 1, LocalDateTime.now().toString()));
+    }
+
+    private static String hashPassword(String password) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] hash = md.digest(password.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hexString = new StringBuilder();
+            for (byte b : hash) {
+                String hex = Integer.toHexString(0xff & b);
+                if (hex.length() == 1) {
+                    hexString.append('0');
+                }
+                hexString.append(hex);
+            }
+            return hexString.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new RuntimeException("SHA-256算法不可用", e);
+        }
     }
 
     static class StaticHandler implements HttpHandler {
@@ -369,16 +405,18 @@ public class Main {
             String password = body.getOrDefault("password", "").trim();
 
             User user = users.get(username);
-            if (user == null || !user.password.equals(password)) {
+            if (user == null || !user.passwordHash.equals(hashPassword(password))) {
                 sendJson(exchange, 401, "{\"message\":\"用户名或密码错误\"}");
                 return;
             }
 
             String sessionId = UUID.randomUUID().toString();
-            sessions.put(sessionId, user);
+            long expireTime = System.currentTimeMillis() + (SESSION_EXPIRE_MINUTES * 60 * 1000);
+            sessions.put(sessionId, new Session(user, expireTime));
 
             Headers headers = exchange.getResponseHeaders();
-            headers.add("Set-Cookie", "sessionId=" + sessionId + "; Path=/; HttpOnly");
+            int maxAge = SESSION_EXPIRE_MINUTES * 60;
+            headers.add("Set-Cookie", "sessionId=" + sessionId + "; Path=/; HttpOnly; Max-Age=" + maxAge);
 
             String json = "{\"success\":true,\"username\":\"" + escape(user.username)
                     + "\",\"role\":\"" + user.role + "\"}";
@@ -431,7 +469,32 @@ public class Main {
         if (sessionId == null) {
             return null;
         }
-        return sessions.get(sessionId);
+
+        cleanupExpiredSessions();
+
+        Session session = sessions.get(sessionId);
+        if (session == null) {
+            return null;
+        }
+
+        if (session.isExpired()) {
+            sessions.remove(sessionId);
+            return null;
+        }
+
+        return session.user;
+    }
+
+    private static void cleanupExpiredSessions() {
+        synchronized (sessions) {
+            Iterator<Map.Entry<String, Session>> iterator = sessions.entrySet().iterator();
+            while (iterator.hasNext()) {
+                Map.Entry<String, Session> entry = iterator.next();
+                if (entry.getValue().isExpired()) {
+                    iterator.remove();
+                }
+            }
+        }
     }
 
     private static String getSessionId(HttpExchange exchange) {
